@@ -130,7 +130,7 @@ def validate_pretrain_resume(
     recorded, refuses to resume if the fingerprint differs (allowing relocated `data.path` values
     with identical contents while preserving legacy checkpoints without a recorded fingerprint).
     """
-    from cleanjepa.configs import config_mismatches
+    from cleanjepa.configs import DataConfig, config_mismatches, to_dict
 
     if ckpt.get("format") != expected_format:
         raise SystemExit(
@@ -142,6 +142,16 @@ def validate_pretrain_resume(
     sys_cfg = dict(saved.get("system", {}))
     sys_cfg.setdefault("fp8_recipe", "tensorwise")
     saved["system"] = sys_cfg
+    # Earlier checkpoints stored source-specific options under data.extra.
+    # Compare their effective values without mutating the checkpoint or
+    # accidentally ignoring changes to unknown extension keys.
+    if isinstance(saved.get("data"), Mapping):
+        data = dict(saved["data"])
+        extra = dict(data.get("extra", {}))
+        for key, default in to_dict(DataConfig()).items():
+            if key != "extra" and key not in data:
+                data[key] = extra.pop(key, default)
+        saved["data"] = {**data, "extra": extra}
     mismatches = config_mismatches(saved, cfg, ignore=keys)
     if mismatches:
         details = ", ".join(f"{k}: {old!r} -> {new!r}" for k, (old, new) in mismatches.items())
